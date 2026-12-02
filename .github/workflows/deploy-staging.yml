@@ -36,7 +36,21 @@ jobs:
       - run: npm test
 
       - name: Write staging env file
-        run: echo "JWT_SECRET=${{ secrets.STAGING_JWT_SECRET }}" > .env.mamusialibrary-staging
+        # Secrets go through env vars rather than being pasted into the
+        # script. GMAIL_* are shared by staging and prod; if they're unset,
+        # emails fail (staging logs them instead, see utils/mailer.js).
+        env:
+          JWT_SECRET: ${{ secrets.STAGING_JWT_SECRET }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+        run: |
+          {
+            echo "JWT_SECRET=$JWT_SECRET"
+            echo "GMAIL_USER=$GMAIL_USER"
+            echo "GMAIL_APP_PASSWORD=\"$GMAIL_APP_PASSWORD\""
+            echo "FRONTEND_URL=https://mamusialibrary-staging.web.app"
+            echo "MAIL_FALLBACK_TO_LOG=true"
+          } > .env.mamusialibrary-staging
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2

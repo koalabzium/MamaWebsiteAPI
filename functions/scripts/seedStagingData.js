@@ -12,6 +12,9 @@
  *   GOOGLE_APPLICATION_CREDENTIALS=/path/to/staging-key.json \
  *     node functions/scripts/seedStagingData.js
  *
+ * Optional: SEED_ADMIN_EMAIL=<email> gives the admin an email address, so
+ * login by email and password reset can be tried on staging.
+ *
  * Optional: SEED_ADMIN_PASSWORD=<password> to set the admin login password
  * explicitly. If omitted, a random one is generated and printed once at the
  * end of the run — nothing about the admin password is ever hardcoded here,
@@ -126,6 +129,11 @@ const adminPassword =
 const ADMIN_USER = {
   name: "admin",
   password: bcrypt.hashSync(adminPassword, 10),
+  role: "superadmin",
+  // Firestore rejects undefined fields, so only add email when given.
+  ...(process.env.SEED_ADMIN_EMAIL
+    ? { email: process.env.SEED_ADMIN_EMAIL.trim().toLowerCase() }
+    : {}),
 };
 
 const buildBorrowings = () => {

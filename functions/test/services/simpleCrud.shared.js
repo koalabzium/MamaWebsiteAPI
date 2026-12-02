@@ -5,7 +5,13 @@ const fakeDb = require("../helpers/fakeFirestore");
 
 const TEST_SECRET = "test-secret";
 
-const authHeader = () => `Bearer ${jwt.sign({ userName: "tester" }, TEST_SECRET)}`;
+// AuthUtils loads the token's user from Firestore on every request, so the
+// fake DB needs a matching admin. The fake is wiped after each test, so seed
+// it again every time a header is built.
+const authHeader = (role = "admin") => {
+  fakeDb.__seed("users", "tester", { name: "tester", role });
+  return `Bearer ${jwt.sign({ sub: "tester" }, TEST_SECRET)}`;
+};
 
 const buildApp = (router, mountPath) => {
   const app = express();
@@ -28,6 +34,8 @@ const buildApp = (router, mountPath) => {
  * @param {(body: any) => any} [opts.getCreatedEntity] extracts the created
  *   entity from a POST response body. Categories/Places respond with the
  *   entity directly; Readers wraps it as {message: entity}.
+ * @param {boolean} [opts.readRequiresAuth] whether GET needs a token
+ *   (Readers: names are personal data).
  */
 function runCrudSuite({
   router,
@@ -35,6 +43,7 @@ function runCrudSuite({
   collectionName,
   label,
   getCreatedEntity = (body) => body,
+  readRequiresAuth = false,
 }) {
   describe(`${label} CRUD contract`, () => {
     let app;
@@ -47,7 +56,8 @@ function runCrudSuite({
       fakeDb.__seed(collectionName, "1", { id: "1", name: "Alpha" });
       fakeDb.__seed(collectionName, "2", { id: "2", name: "Beta" });
 
-      const res = await request(app).get(mountPath);
+      const req = request(app).get(mountPath);
+      const res = await (readRequiresAuth ? req.set("Authorization", authHeader()) : req);
 
       expect(res.status).toBe(200);
       expect(res.body).toEqual(
@@ -56,6 +66,11 @@ function runCrudSuite({
           { id: "2", name: "Beta" },
         ])
       );
+    });
+
+    test(`GET without a token is ${readRequiresAuth ? "rejected" : "allowed"}`, async () => {
+      const res = await request(app).get(mountPath);
+      expect(res.status).toBe(readRequiresAuth ? 403 : 200);
     });
 
     test("POST without a token is rejected", async () => {

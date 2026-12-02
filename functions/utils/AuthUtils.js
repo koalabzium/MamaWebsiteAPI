@@ -1,4 +1,6 @@
 const jwt = require("jsonwebtoken");
+const db = require("./db");
+const { hasRole, roleOf } = require("./roles");
 
 // functions.config() is permanently gone (the Runtime Configurator API it
 // depended on was shut down), so the secret comes from the environment
@@ -12,25 +14,69 @@ const getSecret = () => {
   return secret;
 };
 
-const verifyToken = (req, res, next) => {
+// Tokens used to be issued without an expiry, so a leaked one worked
+// forever. Signing now sets `exp`, and verifying also enforces maxAge against
+// `iat` (which jsonwebtoken always sets), so tokens issued before this change
+// stop working once they're older than the same limit.
+const TOKEN_LIFETIME = "30d";
+const ALGORITHM = "HS256";
+
+// Checks the token and loads the user it belongs to into req.user.
+//
+// The token only identifies the user (`sub` = users doc id). Permissions
+// come from the user document on every request, not from the token, so
+// demoting an admin takes effect immediately instead of when their 30-day
+// token runs out. Tokens from before roles existed carry no `sub` and are
+// rejected, which just means logging in again.
+const verifyToken = async (req, res, next) => {
   const authHeader = req.headers["authorization"];
-  if (typeof authHeader == "undefined") return res.sendStatus(403);
+  if (typeof authHeader !== "string") return res.sendStatus(403);
   const token = authHeader.split(" ")[1];
-  jwt.verify(token, getSecret(), (err, authData) => {
-    if (err) {
-      res.sendStatus(403);
-    } else {
-      req.authData = authData;
-      next();
-    }
-  });
+  const secret = getSecret();
+
+  let payload;
+  try {
+    payload = jwt.verify(token, secret, { algorithms: [ALGORITHM], maxAge: TOKEN_LIFETIME });
+  } catch {
+    return res.sendStatus(403);
+  }
+  if (typeof payload.sub !== "string" || !payload.sub) return res.sendStatus(403);
+
+  const doc = await db.collection("users").doc(payload.sub).get();
+  if (!doc.exists) return res.sendStatus(403);
+  const user = { id: doc.id, ...doc.data() };
+
+  // Set when the password changes, to log out every older session.
+  if (user.tokensValidAfter && payload.iat * 1000 < user.tokensValidAfter) {
+    return res.sendStatus(403);
+  }
+
+  req.authData = payload;
+  req.user = user;
+  next();
 };
 
-const signToken = (payload) => {
-  return jwt.sign(payload, getSecret());
+// Route middleware: a valid token for a user with at least `minimumRole`.
+// Express accepts an array of handlers wherever it accepts one.
+const requireRole = (minimumRole) => [
+  verifyToken,
+  (req, res, next) => (hasRole(req.user, minimumRole) ? next() : res.sendStatus(403)),
+];
+
+const requireAdmin = requireRole("admin");
+
+// `role` in the token is only a hint for the frontend (which screens to
+// show); the backend never trusts it, see verifyToken.
+const signToken = (userId, user) => {
+  return jwt.sign({ sub: userId, role: roleOf(user) }, getSecret(), {
+    algorithm: ALGORITHM,
+    expiresIn: TOKEN_LIFETIME,
+  });
 };
 
 module.exports = {
   verifyToken,
+  requireRole,
+  requireAdmin,
   signToken,
 };

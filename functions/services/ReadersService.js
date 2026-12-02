@@ -1,10 +1,12 @@
 const express = require("express");
 const router = express.Router();
 const db = require("../utils/db");
-const { verifyToken } = require("../utils/AuthUtils");
+const { requireAdmin } = require("../utils/AuthUtils");
 const { generateId } = require("../utils/IdUtils");
 
-router.get("", async (req, res) => {
+// Reader names are personal data, so unlike most GET routes in this API all
+// reader reads require an admin.
+router.get("", requireAdmin, async (req, res) => {
   try {
     const readers = db.collection("readers");
     const result = await readers.get();
@@ -15,7 +17,7 @@ router.get("", async (req, res) => {
   }
 });
 
-router.get("/:id", (req, res) => {
+router.get("/:id", requireAdmin, (req, res) => {
   let readerRef = db.collection("readers").doc(req.params.id);
   readerRef
     .get()
@@ -36,7 +38,7 @@ router.get("/:id", (req, res) => {
     });
 });
 
-router.get("/:id/borrowings", async (req, res) => {
+router.get("/:id/borrowings", requireAdmin, async (req, res) => {
   try {
     const borrowings = db.collection("borrowings");
 
@@ -51,7 +53,7 @@ router.get("/:id/borrowings", async (req, res) => {
   }
 });
 
-router.post("", verifyToken, (req, res) => {
+router.post("", requireAdmin, (req, res) => {
   const reader = {
     id: generateId(),
     name: req.body.name,
@@ -72,7 +74,7 @@ router.post("", verifyToken, (req, res) => {
     });
 });
 
-router.delete("/:id", verifyToken, (req, res) => {
+router.delete("/:id", requireAdmin, (req, res) => {
   db.collection("readers")
     .doc(req.params.id)
     .delete()
@@ -88,7 +90,7 @@ router.delete("/:id", verifyToken, (req, res) => {
     });
 });
 
-router.put("/:id", verifyToken, (req, res) => {
+router.put("/:id", requireAdmin, (req, res) => {
   const reader = {
     id: req.params.id,
     name: req.body.name,
