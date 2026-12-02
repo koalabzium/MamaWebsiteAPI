@@ -151,7 +151,9 @@ router.get("/:id", (req, res) => {
     });
 });
 
-router.get("/:id/borrowings", async (req, res) => {
+// Borrowings carry reader names, so this needs the admin token (as does
+// GET /borrowings) even though the rest of the book routes are public.
+router.get("/:id/borrowings", verifyToken, async (req, res) => {
   try {
     const borrowings = db.collection("borrowings");
 

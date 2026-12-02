@@ -145,11 +145,18 @@ describe("BooksService", () => {
       fakeDb.__seed("borrowings", "b2", { id: "b2", bookId: "1", active: false });
       fakeDb.__seed("borrowings", "b3", { id: "b3", bookId: "2", active: true });
 
-      const res = await request(app).get("/books/1/borrowings");
+      const res = await request(app)
+        .get("/books/1/borrowings")
+        .set("Authorization", authHeader());
 
       expect(res.status).toBe(200);
       expect(res.body).toEqual([{ id: "b1", bookId: "1", active: true }]);
     });
+  });
+
+  test("GET /books/:id/borrowings without a token is rejected", async () => {
+    const res = await request(app).get("/books/1/borrowings");
+    expect(res.status).toBe(403);
   });
 
   describe("DELETE /books/:id", () => {
