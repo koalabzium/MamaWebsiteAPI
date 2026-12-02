@@ -4,7 +4,9 @@ const db = require("../utils/db");
 const { verifyToken } = require("../utils/AuthUtils");
 const { generateId } = require("../utils/IdUtils");
 
-router.get("", async (req, res) => {
+// Reader names are personal data, so unlike most GET routes in this API all
+// reader reads require the admin token.
+router.get("", verifyToken, async (req, res) => {
   try {
     const readers = db.collection("readers");
     const result = await readers.get();
@@ -15,7 +17,7 @@ router.get("", async (req, res) => {
   }
 });
 
-router.get("/:id", (req, res) => {
+router.get("/:id", verifyToken, (req, res) => {
   let readerRef = db.collection("readers").doc(req.params.id);
   readerRef
     .get()
@@ -36,7 +38,7 @@ router.get("/:id", (req, res) => {
     });
 });
 
-router.get("/:id/borrowings", async (req, res) => {
+router.get("/:id/borrowings", verifyToken, async (req, res) => {
   try {
     const borrowings = db.collection("borrowings");
 

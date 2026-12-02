@@ -151,7 +151,9 @@ router.get("/:id", (req, res) => {
     });
 });
 
-router.get("/:id/borrowings", async (req, res) => {
+// Borrowings carry reader names, so this needs the admin token (as does
+// GET /borrowings) even though the rest of the book routes are public.
+router.get("/:id/borrowings", verifyToken, async (req, res) => {
   try {
     const borrowings = db.collection("borrowings");
 
@@ -183,20 +185,79 @@ router.delete("/:id", verifyToken, (req, res) => {
     });
 });
 
-router.put("/:id", verifyToken, (req, res) => {
-  db.collection("books")
-    .doc(req.params.id)
-    .set(req.body, { merge: true })
-    .then(() =>
-      res.json({
-        message: "Updated",
-      })
-    )
-    .catch((err) => {
-      res.status(500).json({
-        message: err.message,
-      });
+// Fields a client may change directly. `available` is deliberately absent:
+// it's derived from quantity minus copies lent out, and only the server can
+// compute that consistently (see the quantity handling below and
+// BorrowingsService). `id` is the document key and never changes.
+const EDITABLE_BOOK_FIELDS = [
+  "title",
+  "author",
+  "description",
+  "link",
+  "image",
+  "location",
+  "category",
+  "place",
+];
+
+router.put("/:id", verifyToken, async (req, res) => {
+  const update = {};
+  for (const field of EDITABLE_BOOK_FIELDS) {
+    if (req.body[field] !== undefined) update[field] = req.body[field];
+  }
+
+  for (const field of ["title", "author"]) {
+    if (field in update && !(typeof update[field] === "string" && update[field].trim())) {
+      return res
+        .status(400)
+        .json({ message: `Książka nie może mieć pustego pola: ${field}.` });
+    }
+  }
+
+  const hasQuantity = req.body.quantity !== undefined;
+  const quantity = Number(req.body.quantity);
+  if (hasQuantity && !(Number.isInteger(quantity) && quantity >= 1)) {
+    return res
+      .status(400)
+      .json({ message: "Liczba egzemplarzy musi być dodatnią liczbą całkowitą." });
+  }
+
+  try {
+    const bookRef = db.collection("books").doc(req.params.id);
+    const status = await db.runTransaction(async (tx) => {
+      const doc = await tx.get(bookRef);
+      if (!doc.exists) return 404;
+
+      if (hasQuantity) {
+        // Shift availability by the change in quantity, so copies currently
+        // lent out stay accounted for. Read inside the transaction so a
+        // borrowing made while the edit form was open isn't lost.
+        const current = doc.data();
+        const lentOut =
+          (parseInt(current.quantity, 10) || 0) - (parseInt(current.available, 10) || 0);
+        if (quantity < lentOut) return 409;
+        update.quantity = quantity;
+        update.available = quantity - lentOut;
+      }
+
+      if (Object.keys(update).length) tx.update(bookRef, update);
+      return 200;
     });
+
+    if (status === 404) {
+      return res
+        .status(404)
+        .json({ message: `Could not find book with ID: ${req.params.id}` });
+    }
+    if (status === 409) {
+      return res.status(409).json({
+        message: "Nie można zmniejszyć liczby egzemplarzy poniżej liczby wypożyczonych.",
+      });
+    }
+    res.json({ message: "Updated" });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
 });
 
 module.exports = router;

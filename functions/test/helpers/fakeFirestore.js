@@ -29,6 +29,11 @@ function createFakeFirestore() {
       map.set(id, next);
     },
     update: async (partial) => {
+      // Real Firestore rejects an empty update map; mirror that so tests
+      // catch handlers that would 500 in production.
+      if (!partial || Object.keys(partial).length === 0) {
+        throw new Error("Update map must not be empty");
+      }
       const map = collectionMap(collectionName);
       map.set(id, { ...(map.get(id) || {}), ...partial });
     },
@@ -61,8 +66,34 @@ function createFakeFirestore() {
     doc: (id) => makeDocRef(name, id),
   });
 
+  // Runs the callback once (no contention to retry on in a single-threaded
+  // fake). Like real Firestore, writes are buffered and only applied if the
+  // callback resolves, so a throw mid-transaction leaves the store untouched.
+  const runTransaction = async (fn) => {
+    const writes = [];
+    const tx = {
+      get: (ref) => ref.get(),
+      set: (ref, data, options) => {
+        writes.push(() => ref.set(data, options));
+        return tx;
+      },
+      update: (ref, partial) => {
+        writes.push(() => ref.update(partial));
+        return tx;
+      },
+      delete: (ref) => {
+        writes.push(() => ref.delete());
+        return tx;
+      },
+    };
+    const result = await fn(tx);
+    for (const write of writes) await write();
+    return result;
+  };
+
   return {
     collection,
+    runTransaction,
     __reset: () => store.clear(),
     __seed: (collectionName, id, data) => {
       collectionMap(collectionName).set(id, { ...data });

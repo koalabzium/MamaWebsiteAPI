@@ -44,4 +44,40 @@ describe("AuthUtils", () => {
 
     expect(res.status).toBe(403);
   });
+
+  test("signToken sets an expiry", () => {
+    const { iat, exp } = jwt.decode(signToken({ userName: "damian" }));
+    expect(exp - iat).toBe(30 * 24 * 60 * 60);
+  });
+
+  test("verifyToken rejects an expired token", async () => {
+    const expired = jwt.sign({ userName: "damian" }, "test-secret", { expiresIn: -10 });
+
+    const res = await request(buildApp())
+      .get("/protected")
+      .set("Authorization", `Bearer ${expired}`);
+
+    expect(res.status).toBe(403);
+  });
+
+  test("verifyToken rejects an old token issued without an expiry", async () => {
+    const issuedLongAgo = Math.floor(Date.now() / 1000) - 31 * 24 * 60 * 60;
+    const legacy = jwt.sign({ userName: "damian", iat: issuedLongAgo }, "test-secret");
+
+    const res = await request(buildApp())
+      .get("/protected")
+      .set("Authorization", `Bearer ${legacy}`);
+
+    expect(res.status).toBe(403);
+  });
+
+  test("verifyToken rejects an unsigned (alg: none) token", async () => {
+    const unsigned = jwt.sign({ userName: "damian" }, null, { algorithm: "none" });
+
+    const res = await request(buildApp())
+      .get("/protected")
+      .set("Authorization", `Bearer ${unsigned}`);
+
+    expect(res.status).toBe(403);
+  });
 });
