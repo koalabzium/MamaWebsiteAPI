@@ -37,7 +37,20 @@ jobs:
       # Firebase loads `.env.<projectId>` at deploy time and injects it into
       # the function's environment (AuthUtils reads process.env.JWT_SECRET).
       - name: Write production env file
-        run: echo "JWT_SECRET=${{ secrets.PROD_JWT_SECRET }}" > .env.mamusialibrary
+        # Secrets go through env vars rather than being pasted into the
+        # script. GMAIL_* are shared by staging and prod; if they're unset,
+        # emails fail.
+        env:
+          JWT_SECRET: ${{ secrets.PROD_JWT_SECRET }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+        run: |
+          {
+            echo "JWT_SECRET=$JWT_SECRET"
+            echo "GMAIL_USER=$GMAIL_USER"
+            echo "GMAIL_APP_PASSWORD=\"$GMAIL_APP_PASSWORD\""
+            echo "FRONTEND_URL=https://koalabzium.github.io/MamaWebsiteFront"
+          } > .env.mamusialibrary
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2

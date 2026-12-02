@@ -2,14 +2,14 @@ const express = require('express');
 const router = express.Router();
 const db = require("../utils/db");
 const {generateId} = require('../utils/IdUtils');
-const {verifyToken} = require('../utils/AuthUtils');
+const { requireAdmin } = require("../utils/AuthUtils");
 
 // Admin-only list of borrowings (they carry reader names, so unlike most GET
 // routes this one requires a token). ?active=true limits it to borrowings
 // that haven't been returned yet. Each borrowing is enriched with its book's
 // current place (bookPlace) so the admin screen can filter by location —
 // borrowings don't store it themselves.
-router.get("", verifyToken, async (req, res) => {
+router.get("", requireAdmin, async (req, res) => {
     try {
         let query = db.collection("borrowings");
         if (req.query.active === "true") {
@@ -51,7 +51,7 @@ const sendError = (res, e) => {
 // and the book's `available` counter). Both run in a Firestore transaction so
 // concurrent requests can't interleave read-check-write and lose an update,
 // and a failure halfway can't leave the two documents disagreeing.
-router.post("", verifyToken, async (req, res) => {
+router.post("", requireAdmin, async (req, res) => {
     const {bookId, readerId, readerName, date} = req.body;
     const quantity = Number(req.body.quantity);
 
@@ -99,7 +99,7 @@ router.post("", verifyToken, async (req, res) => {
     }
 });
 
-router.post("/:id/cancel", verifyToken, async (req, res) => {
+router.post("/:id/cancel", requireAdmin, async (req, res) => {
     const {id: borrowingId} = req.params;
 
     try {
@@ -143,7 +143,7 @@ router.post("/:id/cancel", verifyToken, async (req, res) => {
 // through POST "" / POST /:id/cancel, which keep both documents in sync.
 const EDITABLE_BORROWING_FIELDS = ["readerId", "readerName", "date"];
 
-router.patch("/:id", verifyToken, async (req, res) => {
+router.patch("/:id", requireAdmin, async (req, res) => {
     const update = {};
     for (const field of EDITABLE_BORROWING_FIELDS) {
         if (req.body[field] !== undefined) update[field] = req.body[field];
