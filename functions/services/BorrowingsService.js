@@ -32,124 +32,109 @@ router.get("", verifyToken, async (req, res) => {
     }
 });
 
+// Thrown inside a transaction to abort it with a specific HTTP response.
+class RequestError extends Error {
+    constructor(status, message) {
+        super(message);
+        this.status = status;
+    }
+}
+
+const sendError = (res, e) => {
+    if (e instanceof RequestError) {
+        return res.status(e.status).json({message: e.message});
+    }
+    return res.status(500).json({error: e.message});
+};
+
+// Borrowing a book and returning it each touch two documents (the borrowing
+// and the book's `available` counter). Both run in a Firestore transaction so
+// concurrent requests can't interleave read-check-write and lose an update,
+// and a failure halfway can't leave the two documents disagreeing.
 router.post("", verifyToken, async (req, res) => {
-    try {
-        const {
-            bookId,
-            readerId,
-            readerName,
-            date,
-            quantity
-        } = req.body;
+    const {bookId, readerId, readerName, date} = req.body;
+    const quantity = Number(req.body.quantity);
 
-        console.log(`Borrowing book: ${bookId}. Quantity: ${quantity}`);
-
-
-        const bookRef = await db.collection("books")
-            .doc(bookId)
-            .get();
-
-        if (!bookRef.exists) {
-            return res.status(400).json({message: `Book with this ID does not exist: ${bookId}`});
-        }
-
-        const book = bookRef.data();
-
-        if (parseInt(book.available) < parseInt(quantity)) {
-            return res.status(400).json({message: "Brak dostępnych egzemplarzy tej książki."});
-        }
-
-        const borrowing = {
-            id: generateId(),
-            bookId: bookId,
-            readerId: readerId,
-            readerName: readerName,
-            date: date,
-            active: true,
-            quantity: parseInt(quantity),
-            bookTitle: book.title,
-            bookAuthor: book.author,
-        };
-
-
-        const borrowingWriteResult = await db.collection("borrowings")
-            .doc(borrowing.id)
-            .set(borrowing);
-
-        const currentlyAvailable = parseInt(book.available);
-
-        console.log(`Available: ${currentlyAvailable}`);
-
-        let quantityLeft = currentlyAvailable - borrowing.quantity;
-        console.log(`Quantity left: ${quantityLeft}`);
-
-        const updatedBook = await db.collection("books")
-            .doc(borrowing.bookId)
-            .set({...book, available: quantityLeft});
-
-        res.json(borrowing);
-
-    } catch (e) {
-        res.status(500).json({
-            error: e.message,
-        });
+    if (typeof bookId !== "string" || !bookId) {
+        return res.status(400).json({message: "Brak identyfikatora książki."});
+    }
+    if (!Number.isInteger(quantity) || quantity < 1) {
+        return res.status(400).json({message: "Liczba egzemplarzy musi być dodatnią liczbą całkowitą."});
     }
 
+    try {
+        const bookRef = db.collection("books").doc(bookId);
+        const borrowing = await db.runTransaction(async (tx) => {
+            const bookDoc = await tx.get(bookRef);
+            if (!bookDoc.exists) {
+                throw new RequestError(400, `Book with this ID does not exist: ${bookId}`);
+            }
+            const book = bookDoc.data();
+            const available = parseInt(book.available, 10);
+            // `!(a >= b)` rather than `a < b` so a corrupt (NaN) counter is
+            // treated as "nothing available" instead of letting it through.
+            if (!(available >= quantity)) {
+                throw new RequestError(400, "Brak dostępnych egzemplarzy tej książki.");
+            }
+
+            const newBorrowing = {
+                id: generateId(),
+                bookId,
+                readerId,
+                readerName,
+                date,
+                active: true,
+                quantity,
+                bookTitle: book.title,
+                bookAuthor: book.author,
+            };
+            tx.set(db.collection("borrowings").doc(newBorrowing.id), newBorrowing);
+            tx.update(bookRef, {available: available - quantity});
+            return newBorrowing;
+        });
+
+        res.json(borrowing);
+    } catch (e) {
+        sendError(res, e);
+    }
 });
 
 router.post("/:id/cancel", verifyToken, async (req, res) => {
-
     const {id: borrowingId} = req.params;
 
     try {
+        await db.runTransaction(async (tx) => {
+            const borrowingRef = db.collection("borrowings").doc(borrowingId);
+            const borrowingDoc = await tx.get(borrowingRef);
+            if (!borrowingDoc.exists) {
+                throw new RequestError(400, `Borrowing with this id does not exist: ${borrowingId}`);
+            }
 
+            const {quantity, bookId, active} = borrowingDoc.data();
 
-        let borrowingDocument = await db.collection("borrowings")
-            .doc(borrowingId)
-            .get();
+            // Without this, cancelling twice (double click, two tabs) would add
+            // the copies back to the book's availability a second time.
+            if (!active) {
+                throw new RequestError(400, "To wypożyczenie zostało już zakończone.");
+            }
 
-        if (!borrowingDocument.exists) {
-            return res.status(400).json({message: `Borrowing with this id does not exist: ${borrowingId}`});
-        }
+            const bookRef = db.collection("books").doc(bookId);
+            const bookDoc = await tx.get(bookRef);
 
-        const {quantity, bookId, active} = borrowingDocument.data();
-
-        // Without this, cancelling twice (double click, two tabs) would add
-        // the copies back to the book's availability a second time.
-        if (!active) {
-            return res.status(400).json({message: "To wypożyczenie zostało już zakończone."});
-        }
-
-        const result = await db.collection("borrowings")
-            .doc(borrowingId)
-            .update({active: false});
-
-        const bookDocument = await db.collection("books")
-            .doc(bookId)
-            .get();
-
-        if (!bookDocument.exists) {
-            return res.status(500).json({message: `Book with this id does not exist: ${borrowingId}`});
-        }
-
-        const {
-            available: prevAvailable
-        } = bookDocument.data();
-
-        const parsedQuantity = parseInt(quantity);
-
-        const bookUpdateResult = await db.collection("books")
-            .doc(bookId)
-            .update({available: prevAvailable + parsedQuantity});
-
-        console.log('cancel result:', result);
+            tx.update(borrowingRef, {active: false});
+            // If the book was deleted meanwhile there's no counter to restore;
+            // still close the borrowing rather than leaving it stuck active.
+            if (bookDoc.exists) {
+                const prevAvailable = parseInt(bookDoc.data().available, 10) || 0;
+                tx.update(bookRef, {available: prevAvailable + parseInt(quantity, 10)});
+            }
+        });
 
         res.json({
             message: `Canceled borrowing with ID: ${borrowingId}`
         });
-
     } catch (e) {
-        res.status(500).json({error: e.message});
+        sendError(res, e);
     }
 });
 
