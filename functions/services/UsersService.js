@@ -5,7 +5,7 @@ const { verifyToken, requireAdmin, signToken } = require("../utils/AuthUtils");
 const { generateId } = require("../utils/IdUtils");
 const { roleOf } = require("../utils/roles");
 const { passwordProblem, hashPassword } = require("../utils/passwords");
-const { sendWelcomeEmail } = require("../utils/mailer");
+const { sendWelcomeEmail, sendEmailChangedNotice } = require("../utils/mailer");
 const {
   users,
   normalizeEmail,
@@ -40,6 +40,44 @@ router.put("/me/password", verifyToken, async (req, res) => {
     tokensValidAfter: currentSessionCutoff(),
   });
   res.json({ signedToken: signToken(req.user.id, req.user) });
+});
+
+// Change your own email. Needs the current password, since the email is
+// where password reset links go.
+router.put("/me/email", verifyToken, async (req, res) => {
+  const { currentPassword, email: rawEmail } = req.body || {};
+  const email = normalizeEmail(rawEmail);
+  if (typeof currentPassword !== "string" || !currentPassword) {
+    return res.status(400).json({ message: "Podaj obecne hasło." });
+  }
+  if (!isValidEmail(email)) {
+    return res.status(400).json({ message: "Podaj poprawny adres e-mail." });
+  }
+  if (!req.user.password || !(await bcrypt.compare(currentPassword, req.user.password))) {
+    return res.status(400).json({ message: "Obecne hasło jest nieprawidłowe." });
+  }
+
+  const oldEmail = req.user.email || null;
+  if (email !== oldEmail) {
+    const owner = await findUserByEmail(email);
+    if (owner && owner.id !== req.user.id) {
+      return res.status(409).json({ message: "Konto z tym adresem e-mail już istnieje." });
+    }
+    await users().doc(req.user.id).update({
+      email,
+      // A reset link already sent to the old address stops working.
+      resetTokenHash: null,
+      resetTokenExpiresAt: null,
+    });
+    if (oldEmail) {
+      // Best effort: tells the owner of the old address, in case this
+      // wasn't them.
+      sendEmailChangedNotice(oldEmail, req.user.name, email).catch((err) =>
+        console.error("Sending the email-changed notice failed", err)
+      );
+    }
+  }
+  res.json(publicUser(await users().doc(req.user.id).get()));
 });
 
 router.get("", requireAdmin, async (req, res) => {

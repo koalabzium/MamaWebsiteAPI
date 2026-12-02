@@ -75,4 +75,19 @@ const sendWelcomeEmail = (to, name, password) =>
     ].join("\n"),
   });
 
-module.exports = { sendPasswordResetEmail, sendWelcomeEmail };
+// Sent to the previous address, so a hijacked session can't quietly move
+// the account (and its password resets) to someone else's inbox.
+const sendEmailChangedNotice = (to, name, newEmail) =>
+  sendMail({
+    to,
+    subject: "Biblioteka Zosi: zmiana adresu e-mail",
+    text: [
+      "Dzień dobry,",
+      "",
+      `adres e-mail konta „${name}” w Bibliotece Zosi został zmieniony na ${newEmail}.`,
+      "",
+      "Jeśli to nie Ty, skontaktuj się z administratorką biblioteki.",
+    ].join("\n"),
+  });
+
+module.exports = { sendPasswordResetEmail, sendWelcomeEmail, sendEmailChangedNotice };

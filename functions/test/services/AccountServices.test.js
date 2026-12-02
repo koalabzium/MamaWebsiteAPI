@@ -7,6 +7,7 @@ const fakeDb = require("../helpers/fakeFirestore");
 jest.mock("../../utils/mailer", () => ({
   sendPasswordResetEmail: jest.fn().mockResolvedValue(undefined),
   sendWelcomeEmail: jest.fn().mockResolvedValue(undefined),
+  sendEmailChangedNotice: jest.fn().mockResolvedValue(undefined),
 }));
 const mailer = require("../../utils/mailer");
 const app = require("../../app");
@@ -22,6 +23,7 @@ beforeEach(() => {
   jest.spyOn(console, "error").mockImplementation(() => {});
   mailer.sendPasswordResetEmail.mockClear();
   mailer.sendWelcomeEmail.mockClear();
+  mailer.sendEmailChangedNotice.mockClear();
 });
 
 describe("POST /login", () => {
@@ -165,6 +167,37 @@ describe("/users", () => {
     test("rejects a wrong current password or a short new one", async () => {
       expect((await change("rdr", { currentPassword: "nope", newPassword: "brand-new-pw" })).status).toBe(400);
       expect((await change("rdr", { currentPassword: "old-password", newPassword: "short" })).status).toBe(400);
+    });
+  });
+
+  describe("PUT /users/me/email", () => {
+    const change = (id, body) =>
+      request(app).put("/users/me/email").set("Authorization", authFor(id)).send(body);
+
+    test("changes the email, cancels a pending reset, and notifies the old address", async () => {
+      await fakeDb.collection("users").doc("adm").update({ resetTokenHash: "pending", resetTokenExpiresAt: Date.now() + 1000 });
+      const res = await change("adm", { currentPassword: "old-password", email: " New@Example.com " });
+      expect(res.status).toBe(200);
+      expect(res.body.email).toBe("new@example.com");
+      expect((await userDoc("adm")).resetTokenHash).toBeNull();
+      expect(mailer.sendEmailChangedNotice).toHaveBeenCalledWith("adm@example.com", "adm", "new@example.com");
+    });
+
+    test("sets an email on an account that had none, without a notice", async () => {
+      const res = await change("rdr", { currentPassword: "old-password", email: "rdr@example.com" });
+      expect(res.status).toBe(200);
+      expect(mailer.sendEmailChangedNotice).not.toHaveBeenCalled();
+    });
+
+    test("requires the right current password", async () => {
+      const res = await change("adm", { currentPassword: "nope", email: "new@example.com" });
+      expect(res.status).toBe(400);
+      expect((await userDoc("adm")).email).toBe("adm@example.com");
+    });
+
+    test("rejects an invalid email or one used by another account", async () => {
+      expect((await change("rdr", { currentPassword: "old-password", email: "nope" })).status).toBe(400);
+      expect((await change("rdr", { currentPassword: "old-password", email: "ADM@example.com" })).status).toBe(409);
     });
   });
 
