@@ -28,9 +28,12 @@ const ALGORITHM = "HS256";
 // demoting an admin takes effect immediately instead of when their 30-day
 // token runs out. Tokens from before roles existed carry no `sub` and are
 // rejected, which just means logging in again.
+// Not logged in (no token, bad/expired/revoked token, unknown user) is 401;
+// logged in but without the needed role is 403 (requireRole). The frontend
+// logs the user out on 401 only, so keep the two apart.
 const verifyToken = async (req, res, next) => {
   const authHeader = req.headers["authorization"];
-  if (typeof authHeader !== "string") return res.sendStatus(403);
+  if (typeof authHeader !== "string") return res.sendStatus(401);
   const token = authHeader.split(" ")[1];
   const secret = getSecret();
 
@@ -38,17 +41,17 @@ const verifyToken = async (req, res, next) => {
   try {
     payload = jwt.verify(token, secret, { algorithms: [ALGORITHM], maxAge: TOKEN_LIFETIME });
   } catch {
-    return res.sendStatus(403);
+    return res.sendStatus(401);
   }
-  if (typeof payload.sub !== "string" || !payload.sub) return res.sendStatus(403);
+  if (typeof payload.sub !== "string" || !payload.sub) return res.sendStatus(401);
 
   const doc = await db.collection("users").doc(payload.sub).get();
-  if (!doc.exists) return res.sendStatus(403);
+  if (!doc.exists) return res.sendStatus(401);
   const user = { id: doc.id, ...doc.data() };
 
   // Set when the password changes, to log out every older session.
   if (user.tokensValidAfter && payload.iat * 1000 < user.tokensValidAfter) {
-    return res.sendStatus(403);
+    return res.sendStatus(401);
   }
 
   req.authData = payload;

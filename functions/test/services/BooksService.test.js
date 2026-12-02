@@ -39,11 +39,39 @@ describe("BooksService", () => {
       expect(res.status).toBe(400);
     });
 
+    test.each([["abc"], [0], [-2], [1.5], [""]])(
+      "rejects quantity %p",
+      async (quantity) => {
+        const res = await request(app)
+          .post("/books")
+          .set("Authorization", authHeader())
+          .send({ title: "Hobbit", author: "Tolkien", quantity });
+        expect(res.status).toBe(400);
+      }
+    );
+
+    test("accepts quantity sent as a numeric string", async () => {
+      const res = await request(app)
+        .post("/books")
+        .set("Authorization", authHeader())
+        .send({ title: "Hobbit", author: "Tolkien", quantity: "2" });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ quantity: 2, available: 2 });
+    });
+
+    test("rejects a non-string title", async () => {
+      const res = await request(app)
+        .post("/books")
+        .set("Authorization", authHeader())
+        .send({ title: 42, author: "Tolkien" });
+      expect(res.status).toBe(400);
+    });
+
     test("rejects requests without a token", async () => {
       const res = await request(app)
         .post("/books")
         .send({ title: "Hobbit", author: "Tolkien" });
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(401);
     });
 
     test("creates a book with available defaulted to quantity", async () => {
@@ -115,6 +143,21 @@ describe("BooksService", () => {
       ]);
     });
 
+    test("sorts by author when asked", async () => {
+      const res = await request(app).get("/books").query({ sortBy: "author" });
+      expect(res.body.results[0].author).toBe("Herbert");
+    });
+
+    test("falls back to title for a field it can't sort by", async () => {
+      const res = await request(app).get("/books").query({ sortBy: "quantity" });
+      expect(res.status).toBe(200);
+      expect(res.body.results.map((b) => b.title)).toEqual([
+        "Dune",
+        "Hobbit",
+        "Silmarillion",
+      ]);
+    });
+
     test("reports totalCount and page for the full result set", async () => {
       const res = await request(app).get("/books").query({ page: 1 });
       // The default page size (10) fits all 3 seeded books on page 1.
@@ -156,13 +199,13 @@ describe("BooksService", () => {
 
   test("GET /books/:id/borrowings without a token is rejected", async () => {
     const res = await request(app).get("/books/1/borrowings");
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(401);
   });
 
   describe("DELETE /books/:id", () => {
     test("rejects requests without a token", async () => {
       const res = await request(app).delete("/books/1");
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(401);
     });
 
     test("deletes the book and sends a single response", async () => {

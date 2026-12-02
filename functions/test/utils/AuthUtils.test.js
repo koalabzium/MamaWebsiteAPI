@@ -39,7 +39,7 @@ describe("AuthUtils", () => {
 
     const res = await request(buildApp()).get("/protected").set("Authorization", bearer(legacy));
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(401);
   });
 
   test("verifyToken rejects a token for a user that no longer exists", async () => {
@@ -47,7 +47,7 @@ describe("AuthUtils", () => {
       .get("/protected")
       .set("Authorization", bearer(signToken("gone", {})));
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(401);
   });
 
   test("verifyToken rejects tokens issued before tokensValidAfter", async () => {
@@ -57,7 +57,7 @@ describe("AuthUtils", () => {
 
     const res = await request(buildApp()).get("/protected").set("Authorization", bearer(old));
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(401);
   });
 
   describe("requireRole", () => {
@@ -85,14 +85,14 @@ describe("AuthUtils", () => {
 
   test("verifyToken rejects a missing Authorization header", async () => {
     const res = await request(buildApp()).get("/protected");
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(401);
   });
 
   test("verifyToken rejects an invalid token", async () => {
     const res = await request(buildApp())
       .get("/protected")
       .set("Authorization", "Bearer not-a-real-token");
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(401);
   });
 
   test("verifyToken rejects a token signed with a different secret", async () => {
@@ -102,7 +102,7 @@ describe("AuthUtils", () => {
       .get("/protected")
       .set("Authorization", `Bearer ${wrongToken}`);
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(401);
   });
 
   test("signToken sets an expiry", () => {
@@ -117,7 +117,7 @@ describe("AuthUtils", () => {
       .get("/protected")
       .set("Authorization", `Bearer ${expired}`);
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(401);
   });
 
   test("verifyToken rejects an old token issued without an expiry", async () => {
@@ -128,7 +128,7 @@ describe("AuthUtils", () => {
       .get("/protected")
       .set("Authorization", `Bearer ${legacy}`);
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(401);
   });
 
   test("verifyToken rejects an unsigned (alg: none) token", async () => {
@@ -138,6 +138,6 @@ describe("AuthUtils", () => {
       .get("/protected")
       .set("Authorization", `Bearer ${unsigned}`);
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(401);
   });
 });

@@ -101,7 +101,7 @@ describe("password reset", () => {
     expect(again.status).toBe(400);
 
     const me = await request(app).get("/users/me").set("Authorization", `Bearer ${oldSession}`);
-    expect(me.status).toBe(403);
+    expect(me.status).toBe(401);
     const login = await request(app).post("/login").send({ name: "u1", password: "new-password" });
     expect(login.status).toBe(200);
   });

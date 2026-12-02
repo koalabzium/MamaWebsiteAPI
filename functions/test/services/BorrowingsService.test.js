@@ -144,7 +144,7 @@ describe("BorrowingsService", () => {
 
     test("rejects requests without a token", async () => {
       const res = await request(app).post("/borrowings").send({});
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(401);
     });
   });
 
@@ -213,7 +213,7 @@ describe("BorrowingsService", () => {
 
     test("rejects requests without a token", async () => {
       const res = await request(app).post("/borrowings/bor1/cancel");
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(401);
     });
   });
 
