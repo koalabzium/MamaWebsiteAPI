@@ -2,9 +2,9 @@ const express = require("express");
 const router = express.Router();
 const db = require("../utils/db");
 const { generateId } = require("../utils/IdUtils");
-const { verifyToken } = require("../utils/AuthUtils");
+const { requireAdmin } = require("../utils/AuthUtils");
 
-router.post("", verifyToken, (req, res) => {
+router.post("", requireAdmin, (req, res) => {
   const {
     title,
     author,
@@ -153,7 +153,7 @@ router.get("/:id", (req, res) => {
 
 // Borrowings carry reader names, so this needs the admin token (as does
 // GET /borrowings) even though the rest of the book routes are public.
-router.get("/:id/borrowings", verifyToken, async (req, res) => {
+router.get("/:id/borrowings", requireAdmin, async (req, res) => {
   try {
     const borrowings = db.collection("borrowings");
 
@@ -169,7 +169,7 @@ router.get("/:id/borrowings", verifyToken, async (req, res) => {
   }
 });
 
-router.delete("/:id", verifyToken, (req, res) => {
+router.delete("/:id", requireAdmin, (req, res) => {
   db.collection("books")
     .doc(req.params.id)
     .delete()
@@ -200,7 +200,7 @@ const EDITABLE_BOOK_FIELDS = [
   "place",
 ];
 
-router.put("/:id", verifyToken, async (req, res) => {
+router.put("/:id", requireAdmin, async (req, res) => {
   const update = {};
   for (const field of EDITABLE_BOOK_FIELDS) {
     if (req.body[field] !== undefined) update[field] = req.body[field];

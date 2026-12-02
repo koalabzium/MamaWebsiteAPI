@@ -1,7 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const db = require("../utils/db");
-const { verifyToken } = require("../utils/AuthUtils");
+const { requireAdmin } = require("../utils/AuthUtils");
 const { generateId } = require("../utils/IdUtils");
 
 router.get("", async (req, res) => {
@@ -15,7 +15,7 @@ router.get("", async (req, res) => {
   }
 });
 
-router.post("", verifyToken, (req, res) => {
+router.post("", requireAdmin, (req, res) => {
   const category = {
     id: generateId(),
     name: req.body.name,
@@ -32,7 +32,7 @@ router.post("", verifyToken, (req, res) => {
     });
 });
 
-router.delete("/:id", verifyToken, (req, res) => {
+router.delete("/:id", requireAdmin, (req, res) => {
   db.collection("categories")
     .doc(req.params.id)
     .delete()
@@ -48,7 +48,7 @@ router.delete("/:id", verifyToken, (req, res) => {
     });
 });
 
-router.put("/:id", verifyToken, (req, res) => {
+router.put("/:id", requireAdmin, (req, res) => {
   const category = {
     id: req.params.id,
     name: req.body.name,

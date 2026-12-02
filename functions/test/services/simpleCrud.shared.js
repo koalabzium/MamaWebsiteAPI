@@ -5,7 +5,13 @@ const fakeDb = require("../helpers/fakeFirestore");
 
 const TEST_SECRET = "test-secret";
 
-const authHeader = () => `Bearer ${jwt.sign({ userName: "tester" }, TEST_SECRET)}`;
+// AuthUtils loads the token's user from Firestore on every request, so the
+// fake DB needs a matching admin. The fake is wiped after each test, so seed
+// it again every time a header is built.
+const authHeader = (role = "admin") => {
+  fakeDb.__seed("users", "tester", { name: "tester", role });
+  return `Bearer ${jwt.sign({ sub: "tester" }, TEST_SECRET)}`;
+};
 
 const buildApp = (router, mountPath) => {
   const app = express();

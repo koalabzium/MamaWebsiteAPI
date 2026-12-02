@@ -24,6 +24,8 @@ app.use("/places", require("./services/PlacesService"));
 app.use("/readers", require("./services/ReadersService"));
 app.use("/borrowings", require("./services/BorrowingsService"));
 app.use("/login", require("./services/LoginService"));
+app.use("/password-reset", require("./services/PasswordResetService"));
+app.use("/users", require("./services/UsersService"));
 
 // Last-resort handler for anything a route didn't catch itself. Express 5
 // forwards rejected promises from async handlers here; on Express 4 they
