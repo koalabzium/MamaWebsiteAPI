@@ -25,7 +25,7 @@ describe("Readers extra routes", () => {
     "GET %s without a token is rejected",
     async (path) => {
       const res = await request(app).get(path);
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(401);
     }
   );
 

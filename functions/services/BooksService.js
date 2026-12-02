@@ -17,16 +17,25 @@ router.post("", requireAdmin, (req, res) => {
     place,
   } = req.body;
 
-  if (!(title && title.trim())) {
+  if (!(typeof title === "string" && title.trim())) {
     return res
       .status(400)
       .json({ message: "Książka nie może mieć pustego tytułu." });
   }
 
-  if (!(author && author.trim())) {
+  if (!(typeof author === "string" && author.trim())) {
     return res
       .status(400)
       .json({ message: "Książka nie może mieć pustego autora." });
+  }
+
+  // Same rule as PUT /:id: a positive whole number. parseInt used to let
+  // "abc" (stored as NaN), 0 and negative counts through.
+  const copies = Number(quantity);
+  if (!(Number.isInteger(copies) && copies >= 1)) {
+    return res
+      .status(400)
+      .json({ message: "Liczba egzemplarzy musi być dodatnią liczbą całkowitą." });
   }
 
   const book = {
@@ -37,9 +46,9 @@ router.post("", requireAdmin, (req, res) => {
     link: link,
     image: image,
     location: location,
-    available: parseInt(quantity),
+    available: copies,
     borrowing: [],
-    quantity: parseInt(quantity),
+    quantity: copies,
     category: category,
     place: place,
   };
@@ -69,15 +78,20 @@ const parsePageSize = (raw) => {
   return Math.min(n, MAX_PAGE_SIZE);
 };
 
+const SORTABLE_FIELDS = ["title", "author"];
+
 router.get("", async (req, res) => {
   const {
     page = 1,
     search,
     categoryId,
     placeId,
-    sortBy = "title",
     order = "asc",
   } = req.query;
+  // Only text fields can be sorted (the sorter lowercases them); anything
+  // else, e.g. ?sortBy=quantity, used to crash with a 500. Unknown values
+  // fall back to title rather than erroring, so old links still work.
+  const sortBy = SORTABLE_FIELDS.includes(req.query.sortBy) ? req.query.sortBy : "title";
   const pageSize = parsePageSize(req.query.pageSize);
 
   try {

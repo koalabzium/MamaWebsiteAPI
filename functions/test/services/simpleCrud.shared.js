@@ -70,12 +70,12 @@ function runCrudSuite({
 
     test(`GET without a token is ${readRequiresAuth ? "rejected" : "allowed"}`, async () => {
       const res = await request(app).get(mountPath);
-      expect(res.status).toBe(readRequiresAuth ? 403 : 200);
+      expect(res.status).toBe(readRequiresAuth ? 401 : 200);
     });
 
     test("POST without a token is rejected", async () => {
       const res = await request(app).post(mountPath).send({ name: "Gamma" });
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(401);
     });
 
     test("POST creates a document and sends a single response", async () => {
@@ -101,7 +101,7 @@ function runCrudSuite({
     test("DELETE without a token is rejected", async () => {
       fakeDb.__seed(collectionName, "1", { id: "1", name: "Alpha" });
       const res = await request(app).delete(`${mountPath}/1`);
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(401);
     });
 
     test("DELETE removes the document and sends a single response", async () => {
