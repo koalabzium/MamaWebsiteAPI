@@ -235,5 +235,41 @@ describe("BorrowingsService", () => {
       const stored = await fakeDb.collection("borrowings").doc("bor1").get();
       expect(stored.data()).toMatchObject({ readerName: "Updated Name", bookId: "b1" });
     });
+
+    test("ignores fields that drive the book's availability", async () => {
+      fakeDb.__seed("borrowings", "bor1", { id: "bor1", bookId: "b1", quantity: 1, active: true });
+
+      const res = await request(app)
+        .patch("/borrowings/bor1")
+        .set("Authorization", authHeader())
+        .send({ active: false, quantity: 5, bookId: "b2", readerName: "New" });
+
+      expect(res.status).toBe(200);
+      const stored = await fakeDb.collection("borrowings").doc("bor1").get();
+      expect(stored.data()).toEqual({
+        id: "bor1",
+        bookId: "b1",
+        quantity: 1,
+        active: true,
+        readerName: "New",
+      });
+    });
+
+    test("succeeds without writing when nothing editable is sent", async () => {
+      fakeDb.__seed("borrowings", "bor1", { id: "bor1", bookId: "b1", quantity: 1, active: true });
+      const res = await request(app)
+        .patch("/borrowings/bor1")
+        .set("Authorization", authHeader())
+        .send({ active: false });
+      expect(res.status).toBe(200);
+    });
+
+    test("404s when the borrowing does not exist", async () => {
+      const res = await request(app)
+        .patch("/borrowings/missing")
+        .set("Authorization", authHeader())
+        .send({ readerName: "X" });
+      expect(res.status).toBe(404);
+    });
   });
 });

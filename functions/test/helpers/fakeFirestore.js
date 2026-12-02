@@ -29,6 +29,11 @@ function createFakeFirestore() {
       map.set(id, next);
     },
     update: async (partial) => {
+      // Real Firestore rejects an empty update map; mirror that so tests
+      // catch handlers that would 500 in production.
+      if (!partial || Object.keys(partial).length === 0) {
+        throw new Error("Update map must not be empty");
+      }
       const map = collectionMap(collectionName);
       map.set(id, { ...(map.get(id) || {}), ...partial });
     },

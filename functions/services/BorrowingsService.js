@@ -138,19 +138,30 @@ router.post("/:id/cancel", verifyToken, async (req, res) => {
     }
 });
 
-router.patch("/:id", verifyToken, (req, res) => {
-    db.collection("borrowings")
-        .doc(req.params.id)
-        .set(req.body, {merge: true})
-        .then((result) => {
-            console.log('res', result);
-            res.json({
-                message: "Updated",
-            });
-        })
-        .catch(err => {
-            res.status(500).json({error: err.message});
+// Only descriptive fields are editable here. `active`, `quantity` and
+// `bookId` drive the book's availability counter, so changing them must go
+// through POST "" / POST /:id/cancel, which keep both documents in sync.
+const EDITABLE_BORROWING_FIELDS = ["readerId", "readerName", "date"];
+
+router.patch("/:id", verifyToken, async (req, res) => {
+    const update = {};
+    for (const field of EDITABLE_BORROWING_FIELDS) {
+        if (req.body[field] !== undefined) update[field] = req.body[field];
+    }
+
+    try {
+        const ref = db.collection("borrowings").doc(req.params.id);
+        const doc = await ref.get();
+        if (!doc.exists) {
+            return res.status(404).json({message: `Borrowing with this id does not exist: ${req.params.id}`});
+        }
+        if (Object.keys(update).length) await ref.update(update);
+        res.json({
+            message: "Updated",
         });
+    } catch (err) {
+        res.status(500).json({error: err.message});
+    }
 });
 
 module.exports = router;

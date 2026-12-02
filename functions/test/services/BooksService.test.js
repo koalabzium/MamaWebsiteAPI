@@ -186,5 +186,65 @@ describe("BooksService", () => {
       const stored = await fakeDb.collection("books").doc("1").get();
       expect(stored.data()).toMatchObject({ title: "The Hobbit", author: "Tolkien" });
     });
+
+    const put = (body) =>
+      request(app).put("/books/1").set("Authorization", authHeader()).send(body);
+    const stored = async () => (await fakeDb.collection("books").doc("1").get()).data();
+
+    test("ignores client-sent available, id and unknown fields", async () => {
+      fakeDb.__seed("books", "1", book({ available: 1, quantity: 2 }));
+
+      const res = await put({ available: 99, id: "hijack", junk: true, title: "X" });
+
+      expect(res.status).toBe(200);
+      const data = await stored();
+      expect(data).toMatchObject({ id: "1", available: 1, quantity: 2, title: "X" });
+      expect(data).not.toHaveProperty("junk");
+    });
+
+    test("shifts availability by the change in quantity", async () => {
+      // 3 copies, 1 lent out -> raising to 5 leaves 4 available.
+      fakeDb.__seed("books", "1", book({ available: 2, quantity: 3 }));
+
+      const res = await put({ quantity: "5", available: 2 });
+
+      expect(res.status).toBe(200);
+      expect(await stored()).toMatchObject({ quantity: 5, available: 4 });
+    });
+
+    test("409s when lowering quantity below the copies lent out", async () => {
+      fakeDb.__seed("books", "1", book({ available: 0, quantity: 2 }));
+
+      const res = await put({ quantity: 1 });
+
+      expect(res.status).toBe(409);
+      expect(await stored()).toMatchObject({ quantity: 2, available: 0 });
+    });
+
+    test.each([0, -1, "abc", 1.5])("400s on quantity %p", async (quantity) => {
+      fakeDb.__seed("books", "1", book());
+      const res = await put({ quantity });
+      expect(res.status).toBe(400);
+    });
+
+    test("400s on an emptied title", async () => {
+      fakeDb.__seed("books", "1", book());
+      const res = await put({ title: "  " });
+      expect(res.status).toBe(400);
+    });
+
+    test("succeeds without writing when nothing editable is sent", async () => {
+      fakeDb.__seed("books", "1", book());
+      const res = await put({ available: 5 });
+      expect(res.status).toBe(200);
+      expect(await stored()).toEqual(book());
+    });
+
+    test("404s instead of creating a book that doesn't exist", async () => {
+      const res = await put({ title: "Ghost" });
+      expect(res.status).toBe(404);
+      const doc = await fakeDb.collection("books").doc("1").get();
+      expect(doc.exists).toBe(false);
+    });
   });
 });
